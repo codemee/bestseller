@@ -1,5 +1,30 @@
 from selenium.webdriver.common.by import By
 import random
+import time
+
+MAX_ATTEMPTS = 3        # 遇到 Cloudflare 驗證頁時的最多嘗試次數
+
+
+def is_challenge_page(driver):
+    """博客來偶爾會回傳 Cloudflare 驗證頁 (標題 Just a moment...) 而非商品頁"""
+    title = driver.title or ''
+    return ('Just a moment' in title
+            or '請稍候' in title
+            or len(driver.find_elements(By.CSS_SELECTOR, '.price')) == 0
+            and len(driver.find_elements(By.CSS_SELECTOR, 'head meta')) < 10)
+
+
+def load_product_page(driver, url):
+    """載入單品頁；若被驗證頁擋下就等待後重試，回傳是否成功載入商品頁"""
+    for attempt in range(1, MAX_ATTEMPTS + 1):
+        driver.get(url)
+        driver.implicitly_wait(random.randint(1, 3))
+        time.sleep(3)                          # 給驗證頁自動通過的時間
+        if not is_challenge_page(driver):
+            return True
+        print(f"[警告] 遇到驗證頁，第 {attempt}/{MAX_ATTEMPTS} 次嘗試: {url}")
+        time.sleep(random.randint(15, 30) * attempt)
+    return False
 
 
 def go_books(book, driver):
@@ -9,8 +34,9 @@ def go_books(book, driver):
     url = url[:-15]                    # 單品頁網址的參數是博客來追蹤用使用者路徑使用, 不用留
 
     print(f"Getting URL: {url}")
-    driver.get(url)                       # 點選書名連結
-    driver.implicitly_wait(random.randint(1, 3))
+    if not load_product_page(driver, url):   # 點選書名連結
+        print(f"[錯誤] 無法通過驗證頁 (排名 {rank}, {title}, {url})")
+        return None
 
     try:
         '''

@@ -151,6 +151,7 @@ Shell 腳本執行前會呼叫 `pre_process.sh` 檢查 uv 與 git；缺少工具
 1. 非瀏覽器（curl 或 requests）連續存取會被逾時封鎖，約連續兩次就會被擋，需暫停約 20 秒才能恢復。
 2. 持續存取會鎖 IP，回應為 200 但頁面內容為錯誤頁面。
 3. 無頭模式（headless）的 user-agent 包含 `HeadlessChrome` 字樣，會被識別為機器人後擋在驗證頁面，因此需手動設定 user-agent 偽裝成真實瀏覽器。
+4. 偶爾會回傳 Cloudflare 驗證頁（標題 `Just a moment...`）而非商品頁，程式會偵測並等待重試，最多 3 次。詳見 [技術說明](docs/博客來驗證頁問題.md)（[English](docs/cloudflare-challenge.en.md)）。
 
 因此改用 Selenium 透過真實瀏覽器存取，並在每次載入單品頁前隨機等待 15～30 秒（設定於 `sites/books.py` 的 `wait_min`/`wait_max`）。
 
