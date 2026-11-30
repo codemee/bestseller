@@ -2,7 +2,7 @@
 
 English | [繁體中文](博客來驗證頁問題.md)
 
-> This document holds the technical details. For usage, see the [README](../README.md).
+> This document holds the technical details. For usage, see the [README](../README.en.md) ([繁體中文](../README.md)).
 
 ## Summary
 
@@ -58,16 +58,37 @@ Each retry prints `[警告] 遇到驗證頁，第 n/3 次嘗試` so retries can 
 | 2026-03-26 | `5d448be` | Added error handling: parse failures return `None` and are skipped |
 | 2026-11-30 | this change | Detect the Cloudflare challenge and retry |
 
-## Known gaps (not addressed yet)
+## Gap detection and notification
 
-`5d448be` stopped one bad book from aborting the run, but it also allows silent gaps:
+`5d448be` stopped one bad book from aborting the run, but it also allowed silent gaps: the script exited 0, the email went out, and recipients only noticed missing books after opening the attachment. Two layers now guard against that:
 
-| Gap | Impact | Possible improvement |
-|-----|--------|----------------------|
-| `博客來7.sh` only checks the exit code; per-book failures still exit 0 | `排行榜7.sh` sends the email anyway, so recipients get an incomplete Excel unnoticed | Exit non-zero above a missing-row threshold, or verify 100 rows before sending |
-| Books that still fail after all retries are not summarized | You must dig through the log to see which ranks are missing | Print a summary of missing ranks at the end |
+| Layer | Where | Behavior |
+|-------|-------|----------|
+| Scrape summary | `books_selenium.py` | Prints `[摘要] 共 N 本，成功 X 本，缺漏 Y 本，排名：…` at the end, easy to find in the log |
+| Pre-send check | `send_excel_email.py` | Opens each attachment and checks that ranks 1–100 are all present |
+
+Email behavior (the email is always sent, so recipients never wonder whether the cron job ran):
+
+| Situation | Subject | Body |
+|-----------|---------|------|
+| All complete | `暢銷書排行榜 2026-11-30` | Notes that all attachments are complete (100/100 each) |
+| Gaps found | `【缺件提醒】暢銷書排行榜 2026-11-30（資料不完整）` | Opens with each file's missing count and ranks, and says the missing rows are blank |
+| Attachment unreadable | Same as above | States the file could not be read and was not checked |
+| A whole source failed | `【抓取失敗】暢銷書排行榜 2026-11-30（天瓏 失敗）` | Names the failed source; attaches only today's successful files (none if both failed) so last week's stale files are never sent |
+| Failed and gaps | `【抓取失敗】【缺件提醒】…` | Both notices appear |
+
+`--dry-run` also prints the completeness result.
+
+## Still open
+
+| Gap | Impact |
+|-----|--------|
+| The failure notice relies on `uv` and SMTP working | If the network or Gmail itself is down, the notice cannot be sent either; only the log shows it (`排行榜7.sh` still exits non-zero) |
+| The check only verifies that ranks 1–100 have a value, not the field contents | Bad field values (e.g. a price of 0) go unnoticed |
 
 ## Checking a run
+
+For the full troubleshooting flow see [Checking logs](checking-logs.en.md) ([繁體中文](查看排程log.md)).
 
 ```bash
 LOG=~/.local/state/bestseller/ranking7.log
