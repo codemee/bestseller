@@ -229,6 +229,9 @@ def main():
     # 重新開啟博客來網頁
     # driver.refresh()
 
+    collected = set()   # 成功取得資料的排名
+    total = 0           # 排行榜上的書籍總數
+
     # 輪流取得排行榜的每一個分頁
     for page_no in range(site['pages']):
         url = chart['url'].format(page_no + 1)
@@ -240,6 +243,7 @@ def main():
             # 排行榜上每一本書都具有同樣的 CSS 選擇器類別
             By.CSS_SELECTOR, chart['cssselector'])
         num_books = len(books)
+        total += num_books
         for num in range(num_books):    # 處理每一本書
             book = driver.find_elements(
                 By.CSS_SELECTOR,
@@ -251,6 +255,7 @@ def main():
             if result is None:
                 continue
             (rank, title, author, pub, price, discount, street_price, pub_date) = result
+            collected.add(rank)
             # 建立以 tab 區隔欄位的一筆資料
             fmt_str = "{:d}\t{:s}\t{:s}\t{:s}\t{:s}\t{:s}\t{:s}\t{:s}\n".format(
                 rank,           # 排名
@@ -279,6 +284,13 @@ def main():
                 sh['H' + str(rank)].number_format = 'YYYY/MM/DD'
 
         driver.close()
+
+    missing = sorted(set(range(1, total + 1)) - collected)
+    if missing:
+        print(f"[摘要] 共 {total} 本，成功 {len(collected)} 本，"
+              f"缺漏 {len(missing)} 本，排名：{', '.join(map(str, missing))}")
+    else:
+        print(f"[摘要] 共 {total} 本，全部成功")
 
     if args.csv:
         f.close()
