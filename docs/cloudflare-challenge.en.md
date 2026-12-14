@@ -48,6 +48,33 @@ flowchart TD
 
 Each retry prints `[警告] 遇到驗證頁，第 n/3 次嘗試` so retries can be counted afterwards.
 
+### Retry pass at the end (added 2026-12-14)
+
+In the 2026-12-14 cron run, ranks 9 and 10 hit the challenge page on all 3 attempts, while rank 11 onward loaded fine: the block lasted longer than the per-book retry wait (about 1.5–3 minutes). `books_selenium.py` now runs whole retry passes at the end:
+
+```mermaid
+flowchart LR
+    A[Fetch all 100 books] --> B{Any failed?}
+    B -->|No| E[Save]
+    B -->|Yes| C[Wait 300 s]
+    C --> D[Reopen the ranking page<br/>fetch only failed books]
+    D --> F{Still failing and fewer than 2 passes?}
+    F -->|Yes| C
+    F -->|No| E
+```
+
+| Setting (`books_selenium.py`) | Default | Meaning |
+|------|------|------|
+| `RETRY_ROUNDS` | 2 | Number of retry passes |
+| `RETRY_DELAY` | 300 | Seconds to wait before each pass |
+
+The log shows:
+
+```
+[補抓] 第 1/2 輪：2 本失敗，等待 300 秒後重新抓取
+[補抓] 第 1/2 輪結束：補回 2 本
+```
+
 ## History: anti-bot countermeasures for books.com.tw
 
 | Date | Commit | Countermeasure |
@@ -56,7 +83,8 @@ Each retry prints `[警告] 遇到驗證頁，第 n/3 次嘗試` so retries can 
 | 2024-12-05 | `087f4b4` | Fixed the books.com.tw login problem |
 | 2026-03-23 | `f8191ab` | One driver per book page; set a user-agent in headless mode to avoid bot detection |
 | 2026-03-26 | `5d448be` | Added error handling: parse failures return `None` and are skipped |
-| 2026-11-30 | this change | Detect the Cloudflare challenge and retry |
+| 2026-11-30 | `16dde86` | Detect the Cloudflare challenge and retry |
+| 2026-12-14 | this change | Retry pass for failed books after the full run |
 
 ## Gap detection and notification
 

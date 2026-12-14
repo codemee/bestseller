@@ -196,6 +196,101 @@ def get_driver():
         return webdriver.Chrome(options=options, service=service)
 
 
+RETRY_ROUNDS = 2       # 全部跑完後，針對失敗的書補抓的輪數
+RETRY_DELAY = 300      # 每輪補抓前等待的秒數，讓暫時性的驗證頁封鎖解除
+
+
+def record_book(result, collected):
+    """顯示一本書的資料並寫入 csv / xlsx"""
+    (rank, title, author, pub, price, discount, street_price, pub_date) = result
+    collected.add(rank)
+    # 建立以 tab 區隔欄位的一筆資料
+    fmt_str = "{:d}\t{:s}\t{:s}\t{:s}\t{:s}\t{:s}\t{:s}\t{:s}\n".format(
+        rank,           # 排名
+        title,          # 書名
+        author,         # 作者
+        pub,            # 出版社
+        price,          # 定價
+        discount,       # 折扣
+        street_price,   # 售價
+        pub_date        # 出版日期
+    )
+    print(fmt_str, end='')      # 顯示每一本書的資料
+    if args.csv:
+        f.write(fmt_str)
+
+    # 使用 openpyxl 寫入 excel 檔
+    if args.xlsx:
+        sh['A' + str(rank)].value = int(rank)
+        sh['B' + str(rank)].value = title
+        sh['C' + str(rank)].value = author
+        sh['D' + str(rank)].value = pub
+        sh['E' + str(rank)].value = int(price)
+        sh['F' + str(rank)].value = float(discount)
+        sh['G' + str(rank)].value = int(street_price)
+        sh['H' + str(rank)].value = datetime.datetime.strptime(pub_date, '%Y/%m/%d')
+        sh['H' + str(rank)].number_format = 'YYYY/MM/DD'
+
+
+def scrape_page(site, chart, url, collected, indices=None):
+    """抓取排行榜分頁中的書 (indices 為 None 表示全部)，回傳 (該頁書籍數, 失敗的索引)"""
+    driver = get_driver()
+    driver.get(url)   # 取得排行版 HTML 內容
+    # 排行榜上每一本書都具有同樣的 CSS 選擇器類別
+    num_books = len(driver.find_elements(By.CSS_SELECTOR, chart['cssselector']))
+    if indices is None:
+        indices = range(num_books)
+    failed = []
+    for num in indices:    # 處理每一本書
+        books = driver.find_elements(By.CSS_SELECTOR, chart['cssselector'])
+        if num >= len(books):           # 補抓時排行榜頁沒有正常載入
+            failed.append(num)
+            continue
+        wait_for_seconds(random.randint(site['wait_min'], site['wait_max']))
+        book_driver = get_driver()
+        result = site['digger'](books[num], book_driver)
+        book_driver.close()
+        if result is None:
+            failed.append(num)
+        else:
+            record_book(result, collected)
+    driver.close()
+    return num_books, failed
+
+
+def scrape_chart(site, chart, retry_rounds=RETRY_ROUNDS, retry_delay=RETRY_DELAY):
+    """抓取整個排行榜，最後針對失敗的書補抓，回傳 (成功的排名, 書籍總數)"""
+    collected = set()   # 成功取得資料的排名
+    total = 0           # 排行榜上的書籍總數
+    failed_pages = {}   # 分頁網址 -> 失敗的索引
+
+    # 輪流取得排行榜的每一個分頁
+    for page_no in range(site['pages']):
+        url = chart['url'].format(page_no + 1)
+        num_books, failed = scrape_page(site, chart, url, collected)
+        total += num_books
+        if failed:
+            failed_pages[url] = failed
+
+    for round_no in range(1, retry_rounds + 1):
+        if not failed_pages:
+            break
+        count = sum(len(v) for v in failed_pages.values())
+        print(f"[補抓] 第 {round_no}/{retry_rounds} 輪：{count} 本失敗，"
+              f"等待 {retry_delay} 秒後重新抓取")
+        time.sleep(retry_delay)
+        retry_pages = {}
+        for url, indices in failed_pages.items():
+            _, failed = scrape_page(site, chart, url, collected, indices)
+            if failed:
+                retry_pages[url] = failed
+        print(f"[補抓] 第 {round_no}/{retry_rounds} 輪結束："
+              f"補回 {count - sum(len(v) for v in retry_pages.values())} 本")
+        failed_pages = retry_pages
+
+    return collected, total
+
+
 def main():
     build_site_info()
     parse_args()
@@ -229,61 +324,7 @@ def main():
     # 重新開啟博客來網頁
     # driver.refresh()
 
-    collected = set()   # 成功取得資料的排名
-    total = 0           # 排行榜上的書籍總數
-
-    # 輪流取得排行榜的每一個分頁
-    for page_no in range(site['pages']):
-        url = chart['url'].format(page_no + 1)
-
-        driver = get_driver()
-        driver.get(url)   # 取得排行版 HTML 內容
-        # driver.implicitly_wait(5)
-        books = driver.find_elements(
-            # 排行榜上每一本書都具有同樣的 CSS 選擇器類別
-            By.CSS_SELECTOR, chart['cssselector'])
-        num_books = len(books)
-        total += num_books
-        for num in range(num_books):    # 處理每一本書
-            book = driver.find_elements(
-                By.CSS_SELECTOR,
-                chart['cssselector'])[num]
-            wait_for_seconds(random.randint(site['wait_min'], site['wait_max']))
-            book_driver = get_driver()
-            result = site['digger'](book, book_driver)
-            book_driver.close()
-            if result is None:
-                continue
-            (rank, title, author, pub, price, discount, street_price, pub_date) = result
-            collected.add(rank)
-            # 建立以 tab 區隔欄位的一筆資料
-            fmt_str = "{:d}\t{:s}\t{:s}\t{:s}\t{:s}\t{:s}\t{:s}\t{:s}\n".format(
-                rank,           # 排名
-                title,          # 書名
-                author,         # 作者
-                pub,            # 出版社
-                price,          # 定價
-                discount,       # 折扣
-                street_price,   # 售價
-                pub_date        # 出版日期
-            )
-            print(fmt_str, end='')      # 顯示每一本書的資料
-            if args.csv:
-                f.write(fmt_str)
-
-            # 使用 openpyxl 寫入 excel 檔
-            if args.xlsx:
-                sh['A' + str(rank)].value = int(rank)
-                sh['B' + str(rank)].value = title
-                sh['C' + str(rank)].value = author
-                sh['D' + str(rank)].value = pub
-                sh['E' + str(rank)].value = int(price)
-                sh['F' + str(rank)].value = float(discount)
-                sh['G' + str(rank)].value = int(street_price)
-                sh['H' + str(rank)].value = datetime.datetime.strptime(pub_date, '%Y/%m/%d')
-                sh['H' + str(rank)].number_format = 'YYYY/MM/DD'
-
-        driver.close()
+    collected, total = scrape_chart(site, chart)
 
     missing = sorted(set(range(1, total + 1)) - collected)
     if missing:

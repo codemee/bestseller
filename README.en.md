@@ -165,7 +165,7 @@ The shell scripts call `pre_process.sh` first to check uv and git, installing mi
 1. Non-browser access (curl or requests) is blocked with timeouts after about two consecutive requests; waiting about 20 seconds recovers.
 2. Sustained access locks the IP: responses are 200 but the page content is an error page.
 3. In headless mode the user-agent contains `HeadlessChrome`, which is detected as a bot and stopped at a challenge page, so a user-agent that looks like a real browser must be set.
-4. It occasionally returns a Cloudflare challenge page (title `Just a moment...`) instead of the product page. The program detects this and retries after waiting, up to 3 times. See the [technical notes](docs/cloudflare-challenge.en.md) ([繁體中文](docs/博客來驗證頁問題.md)).
+4. It occasionally returns a Cloudflare challenge page (title `Just a moment...`) instead of the product page. The program detects this and retries after waiting, up to 3 times. After the full run, it waits 5 minutes and refetches any failed books, up to 2 passes. See the [technical notes](docs/cloudflare-challenge.en.md) ([繁體中文](docs/博客來驗證頁問題.md)).
 
 For these reasons the scraper uses Selenium with a real browser and waits a random 15–30 seconds before loading each product page (`wait_min`/`wait_max` in `sites/books.py`).
 
